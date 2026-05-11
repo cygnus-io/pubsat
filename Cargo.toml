@@ -19,7 +19,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 # Async runtime / utilities
-tokio = { version = "1", features = ["sync", "rt", "macros"] }
+tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
 async-trait = "0.1"
 futures = "0.3"
 
@@ -49,6 +49,11 @@ pretty_assertions = "1"
 [features]
 default = ["varisat-solver"]
 varisat-solver = ["dep:varisat"]
+# Placeholder for an alternative backend; the trait abstraction
+# in `sat` accommodates one but no Rust crate currently exposes
+# CaDiCaL with the surface we need. Left here to make adding a
+# second backend a one-line feature-table change later.
+cadical-solver = []
 
 # Benches (version_parser, resolver_internals) land with the
 # source extraction; declared here in a comment so the

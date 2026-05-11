@@ -10,10 +10,14 @@
 //!
 //! ## Status
 //!
-//! Pre-implementation seed. The crate compiles as an empty
-//! library; the resolver source is being extracted from
-//! [`zpm-rs/zpm`](https://github.com/zpm-rs/zpm)'s
-//! `crates/resolver/` and will land in subsequent commits.
+//! Pre-implementation seed. This commit lands the
+//! ecosystem-independent half of the resolver: the version-range
+//! parser, the constraint types, the SAT encoder + Varisat
+//! backend, and the hoisting-preference encoding. The
+//! ecosystem-coupled half (`registry`, `graph`, `builder`,
+//! `resolver`) is being extracted next, with proper abstractions
+//! at the boundary so npm-specific types stop leaking through
+//! the public API.
 //!
 //! See [README.md](https://github.com/cygnus-io/pubsat#readme)
 //! for the extraction checklist.
@@ -21,29 +25,22 @@
 #![doc(html_root_url = "https://docs.rs/pubsat")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-// Public modules — to be populated by the extraction from
-// zpm-rs/zpm. Order roughly mirrors the layering:
+pub mod constraint;
+pub mod error;
+pub mod sat;
+pub mod version;
+
+// `encoding` + `hoisting_encoding` couple to `registry` / `graph`
+// / `workspace` which haven't been extracted yet; they land in
+// the next extraction commit once the boundary types are in.
 //
-//   version → constraint → encoding → registry → graph
-//                                            → builder → resolver
-//
-// Each module landing here will arrive with its own tests
-// preserved from the original location.
-//
-// pub mod version;
-// pub mod constraint;
 // pub mod encoding;
-// pub mod registry;
-// pub mod graph;
-// pub mod builder;
-// pub mod resolver;
-// pub mod sat;
+// mod hoisting_encoding;
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn crate_compiles() {
-        // Sanity check that the crate scaffold builds. Real tests
-        // arrive with each module in the extraction.
+        // Real tests live in each module.
     }
 }

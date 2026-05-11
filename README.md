@@ -62,16 +62,43 @@ Hot paths the implementation cares about:
 
 The resolver source lived in
 [`zpm-rs/zpm`](https://github.com/zpm-rs/zpm/tree/main/crates/resolver)
-through April 2026 and is being split out here. Items still in
-flight:
+through April 2026 and is being split out here.
 
-- [ ] Source files copied + namespace renamed
-- [ ] Decouple from `zpm-package` (caller-provided manifest trait)
-- [ ] Decouple from `zpm-registry-npm` (registry trait already
-      abstract; verify the public surface)
-- [ ] First green local build + tests passing
-- [ ] First real `examples/` showing usage with `MockRegistry`
-- [ ] Publish 0.0.1 to crates.io
+**Landed so far** (this commit):
+
+- [x] **`version`** — node-semver-compatible range parser:
+      caret, tilde, hyphen ranges, partial versions, `>=`/`<=`,
+      x-ranges, unions, dist tags.
+- [x] **`constraint`** — ecosystem-independent `Constraint`
+      vocabulary (dependencies, conflicts, exclusions, implies,
+      at-most/at-least-one, optional, conditional). JS-specific
+      variants (`Workspace*`, `Hoisting*`) were dropped from the
+      original zpm version; they belong in consumer crates.
+- [x] **`sat`** — backend-agnostic SAT problem + solution types,
+      with a Varisat backend behind the `varisat-solver` default
+      feature.
+- [x] **`error`** — `ResolutionError`, `SatError`,
+      `EncodingResult` and friends.
+
+Total at this checkpoint: 36 tests passing; fmt + clippy
+(`-D warnings`) + cargo-doc (`RUSTDOCFLAGS=-Dwarnings`) all clean.
+
+**Still in flight**:
+
+- [ ] `encoding` — the SAT encoder. Couples to `registry` and
+      `graph`; lands with those.
+- [ ] `registry` — `PackageRegistry` trait + `CachedRegistry` +
+      `MockRegistry`, with the boundary types decoupled from
+      `zpm-registry-npm::PackageVersion`.
+- [ ] `graph` — `DependencyGraph` parametrised over a
+      caller-provided manifest trait (decoupled from
+      `zpm-package`).
+- [ ] `builder` — `DependencyGraphBuilder` with concurrent
+      metadata fetches.
+- [ ] `resolver` — top-level `DependencyResolver` orchestrator.
+- [ ] First `examples/` showing end-to-end use with
+      `MockRegistry`.
+- [ ] Publish 0.0.1 to crates.io.
 
 ## License
 
