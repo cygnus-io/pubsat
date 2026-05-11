@@ -21,7 +21,9 @@ Thumbs.db
 # Logs and coverage
 *.log
 *.profraw
+*.profdata
 coverage/
+lcov.info
 
 # Personal/local-only files (notes, scratch, drafts)
 *.local.*

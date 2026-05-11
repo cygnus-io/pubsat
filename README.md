@@ -1,6 +1,7 @@
 # pubsat
 
 [![CI](https://github.com/cygnus-io/pubsat/actions/workflows/ci.yml/badge.svg)](https://github.com/cygnus-io/pubsat/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/cygnus-io/pubsat/branch/main/graph/badge.svg)](https://codecov.io/gh/cygnus-io/pubsat)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-blue.svg)](https://www.rust-lang.org)
 

@@ -43,6 +43,19 @@ varisat = { version = "0.2", optional = true }
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
 proptest = "1"
+criterion = { version = "0.5", features = ["html_reports", "async_tokio"] }
+
+[[bench]]
+name = "version_parser"
+harness = false
+
+[[bench]]
+name = "resolver"
+harness = false
+
+[[bench]]
+name = "at_most_one"
+harness = false
 
 [features]
 default = ["varisat-solver"]
