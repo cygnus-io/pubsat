@@ -1,10 +1,10 @@
 [package]
 name = "pubsat"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Julian Bravard <julian.bravard@gmail.com>"]
-description = "SAT-based dependency resolution for semver-shaped constraint problems. Backend-agnostic; ships with a Varisat backend, a single-flighted registry abstraction, and a node-semver-compatible range parser."
+description = "Building blocks for SAT-based dependency resolvers: a node-semver-compatible range parser, an ecosystem-independent constraint vocabulary, and a backend-agnostic SAT problem/solver abstraction with a Varisat backend."
 license = "MIT"
 repository = "https://github.com/cygnus-io/pubsat"
 homepage = "https://github.com/cygnus-io/pubsat"
@@ -18,10 +18,9 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-# Async runtime / utilities
+# Async runtime
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
 async-trait = "0.1"
-futures = "0.3"
 
 # Errors / logs
 anyhow = "1"
@@ -32,37 +31,23 @@ tracing = "0.1"
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 
-# Data structures
-indexmap = "2"
+# Graph
 petgraph = "0.6"
-ahash = "0.8"
+
+# Concurrency utilities
+futures = "0.3"
 
 # SAT backend
 varisat = { version = "0.2", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
-criterion = { version = "0.5", features = ["html_reports", "async_tokio"] }
-tempfile = "3"
-pretty_assertions = "1"
 
 [features]
 default = ["varisat-solver"]
 varisat-solver = ["dep:varisat"]
 # Placeholder for an alternative backend; the trait abstraction
 # in `sat` accommodates one but no Rust crate currently exposes
-# CaDiCaL with the surface we need. Left here to make adding a
-# second backend a one-line feature-table change later.
+# CaDiCaL with the surface we need. Left here so adding a second
+# backend later is a small feature-table change.
 cadical-solver = []
-
-# Benches (version_parser, resolver_internals) land with the
-# source extraction; declared here in a comment so the
-# Cargo.toml diff during extraction is one section, not five.
-#
-# [[bench]]
-# name = "version_parser"
-# harness = false
-#
-# [[bench]]
-# name = "resolver_internals"
-# harness = false

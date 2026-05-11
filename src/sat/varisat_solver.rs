@@ -13,21 +13,27 @@ use crate::sat::{
     Clause, Literal, SatModel, SatProblem, SatSolution, SatSolver, SolverConfig, SolverStats,
 };
 
-/// Varisat-based SAT solver implementation
+/// Varisat-based SAT solver implementation.
+///
+/// Supports both one-shot solving via [`SatSolver::solve`] (the
+/// common path) and incremental solving via [`SatSolver::add_clauses`]
+/// followed by [`SatSolver::solve_under_assumptions`]. Incrementally
+/// added clauses persist across calls until [`SatSolver::reset`].
 #[allow(dead_code)] // Configuration field reserved for future use
 pub struct VarisatSolver {
     config: SolverConfig,
     stats: SolverStats,
     variable_count: u32,
+    incremental_clauses: Vec<Clause>,
 }
 
 impl VarisatSolver {
     /// Create a new Varisat solver instance
     pub fn new(config: SolverConfig) -> SatResult<Self> {
-        // Configure the solver based on our config
         if let Some(_seed) = config.random_seed {
-            // Varisat doesn't expose random seed configuration directly
-            // This would be implemented when needed for reproducible testing
+            // Varisat's public API does not expose a seed setter; reproducibility
+            // for assumption-based workflows comes from deterministic clause and
+            // variable ordering on the caller side.
             tracing::warn!("Random seed configuration not supported by varisat backend");
         }
 
@@ -35,6 +41,7 @@ impl VarisatSolver {
             config,
             stats: SolverStats::default(),
             variable_count: 0,
+            incremental_clauses: Vec::new(),
         })
     }
 
@@ -210,7 +217,6 @@ impl SatSolver for VarisatSolver {
     }
 
     async fn add_clauses(&mut self, clauses: &[Clause]) -> SatResult<()> {
-        // Find the maximum variable number to ensure we have enough variables
         let max_var = clauses
             .iter()
             .flat_map(|clause| clause.literals.iter())
@@ -220,43 +226,45 @@ impl SatSolver for VarisatSolver {
 
         self.ensure_variables(max_var)?;
 
-        let mut formula = CnfFormula::new();
+        // Validate every literal up front so a malformed clause is rejected
+        // before any state mutates.
         for clause in clauses {
-            let varisat_clause = Self::convert_clause(clause)?;
-            formula.add_clause(&varisat_clause);
+            for literal in &clause.literals {
+                if literal.variable == 0 {
+                    return Err(SatError::encoding_failed(
+                        "Variable numbers must be >= 1 (DIMACS standard)".to_string(),
+                    ));
+                }
+            }
         }
 
-        // TODO: Store clauses for later use when solving
+        self.incremental_clauses.extend_from_slice(clauses);
 
-        tracing::debug!("Added {} clauses to Varisat solver", clauses.len());
+        tracing::debug!(
+            "Added {} clauses to Varisat solver (total stored: {})",
+            clauses.len(),
+            self.incremental_clauses.len()
+        );
         Ok(())
     }
 
     async fn solve_under_assumptions(&mut self, assumptions: &[Literal]) -> SatResult<SatSolution> {
-        let start = Instant::now();
+        let assumption_max_var = assumptions
+            .iter()
+            .map(|lit| lit.variable)
+            .max()
+            .unwrap_or(0);
+        let num_vars = self.variable_count.max(assumption_max_var);
 
-        // Convert assumptions to Varisat format
-        let varisat_assumptions: SatResult<Vec<Lit>> =
-            assumptions.iter().map(Self::convert_literal).collect();
-        let _varisat_assumptions = varisat_assumptions?;
-
-        // For now, use simple mock behavior for assumptions
-        // TODO: Implement proper assumption-based solving with Varisat
-        let solve_time = start.elapsed();
-        self.update_stats(solve_time);
-
-        // Mock result for now
-        let mut sat_model = SatModel::new();
-        for i in 1..=self.variable_count {
-            sat_model.assign(i, i % 2 == 1); // Alternating assignment
+        let mut problem = SatProblem::new(num_vars);
+        for clause in &self.incremental_clauses {
+            problem.add_clause(clause.clone());
+        }
+        for &assumption in assumptions {
+            problem.add_assumption(assumption);
         }
 
-        tracing::debug!(
-            "SAT problem with assumptions solved as satisfiable in {:?}",
-            solve_time
-        );
-
-        Ok(SatSolution::Satisfiable(sat_model))
+        self.solve(&problem).await
     }
 
     fn get_stats(&self) -> SolverStats {
@@ -264,9 +272,9 @@ impl SatSolver for VarisatSolver {
     }
 
     fn reset(&mut self) {
-        // Reset solver state
         self.stats = SolverStats::default();
         self.variable_count = 0;
+        self.incremental_clauses.clear();
 
         tracing::debug!("Reset Varisat solver");
     }
@@ -326,7 +334,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // TODO: Fix SAT solver timeout issues
     async fn test_varisat_with_assumptions() {
         let config = SolverConfig::default();
         let mut solver = VarisatSolver::new(config).unwrap();
@@ -351,7 +358,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // TODO: Fix SAT solver timeout issues
     async fn test_varisat_performance() {
         let config = SolverConfig::default();
         let mut solver = VarisatSolver::new(config).unwrap();
