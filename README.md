@@ -100,6 +100,24 @@ Total at this checkpoint: 36 tests passing; fmt + clippy
       `MockRegistry`.
 - [ ] Publish 0.0.1 to crates.io.
 
+## Design + roadmap
+
+[`docs/design/architecture.md`](docs/design/architecture.md) is
+the living design doc:
+
+- Why SAT (and not PubGrub)
+- The trait-boundary plan for each remaining extraction
+  (`registry`, `graph`, `builder`, `encoding`, `resolver`)
+- Hot-path lessons learned in the original zpm codebase
+  (cache-priming before encoding, greedy fallback for version
+  preferences, sorted HashMap iteration for SAT determinism,
+  `^0.x.y` edge cases)
+- Comparison with `pubgrub-rs` and cargo's resolver
+
+Read that before picking up a new extraction — the boundary
+design is meaningful and the hot-path notes are the bugs that
+bit in production.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
