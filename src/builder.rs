@@ -132,8 +132,14 @@ impl<R: PackageRegistry + 'static> DependencyGraphBuilder<R> {
         let mut context = BuildContext::default();
         let mut visited_edges: HashSet<String> = HashSet::new();
 
-        self.walk(&mut graph, root_index, &root, &mut context, &mut visited_edges)
-            .await?;
+        self.walk(
+            &mut graph,
+            root_index,
+            &root,
+            &mut context,
+            &mut visited_edges,
+        )
+        .await?;
 
         let cycles = graph.detect_cycles();
         self.stats.circular_dependencies = cycles.len();
@@ -321,7 +327,9 @@ async fn fetch_dep_metadata<R: PackageRegistry>(
     dep_name: &str,
     version_set: &VersionSet,
 ) -> ResolutionResult<DepFetchResult> {
-    let versions = registry.get_satisfying_versions(dep_name, version_set).await?;
+    let versions = registry
+        .get_satisfying_versions(dep_name, version_set)
+        .await?;
     if versions.is_empty() {
         return Err(ResolutionError::PackageNotFound {
             package: dep_name.to_string(),
@@ -351,8 +359,7 @@ mod tests {
 
     #[tokio::test]
     async fn build_walks_single_dependency() {
-        let registry = MockRegistry::new()
-            .with_versions("dep", &["1.0.0", "1.1.0"]);
+        let registry = MockRegistry::new().with_versions("dep", &["1.0.0", "1.1.0"]);
         let mut builder = DependencyGraphBuilder::new(Arc::new(registry));
 
         let root = VersionMetadata::new("root", Version::new(1, 0, 0))
@@ -377,8 +384,8 @@ mod tests {
             .with_dependency("a", "1.0.0", "b", vs("^2.0.0"));
         let mut builder = DependencyGraphBuilder::new(Arc::new(registry));
 
-        let root = VersionMetadata::new("root", Version::new(1, 0, 0))
-            .with_dependency("a", vs("^1.0.0"));
+        let root =
+            VersionMetadata::new("root", Version::new(1, 0, 0)).with_dependency("a", vs("^1.0.0"));
         let graph = builder.build(root).await.unwrap();
 
         assert_eq!(graph.package_count(), 3, "root + a + b");
@@ -404,7 +411,11 @@ mod tests {
             .with_dependency("b", vs("^1.0.0"));
         let graph = builder.build(root).await.unwrap();
 
-        assert_eq!(graph.package_count(), 4, "root + a + b + c (one c, not two)");
+        assert_eq!(
+            graph.package_count(),
+            4,
+            "root + a + b + c (one c, not two)"
+        );
     }
 
     #[tokio::test]
@@ -443,8 +454,8 @@ mod tests {
             .with_dependency("b", "1.0.0", "a", vs("^1.0.0"));
         let mut builder = DependencyGraphBuilder::new(Arc::new(registry));
 
-        let root = VersionMetadata::new("root", Version::new(1, 0, 0))
-            .with_dependency("a", vs("^1.0.0"));
+        let root =
+            VersionMetadata::new("root", Version::new(1, 0, 0)).with_dependency("a", vs("^1.0.0"));
         let err = builder.build(root).await.unwrap_err();
         assert!(matches!(err, ResolutionError::CircularDependency { .. }));
     }
@@ -462,8 +473,8 @@ mod tests {
         };
         let mut builder = DependencyGraphBuilder::with_config(Arc::new(registry), config);
 
-        let root = VersionMetadata::new("root", Version::new(1, 0, 0))
-            .with_dependency("a", vs("^1.0.0"));
+        let root =
+            VersionMetadata::new("root", Version::new(1, 0, 0)).with_dependency("a", vs("^1.0.0"));
         let graph = builder.build(root).await.unwrap();
         assert!(graph.has_cycles());
     }

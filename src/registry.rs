@@ -96,7 +96,10 @@ pub trait PackageRegistry: Send + Sync {
         version_set: &VersionSet,
     ) -> ResolutionResult<Vec<Version>> {
         let all = self.get_package_versions(name).await?;
-        Ok(all.into_iter().filter(|v| version_set.satisfies(v)).collect())
+        Ok(all
+            .into_iter()
+            .filter(|v| version_set.satisfies(v))
+            .collect())
     }
 
     /// Per-version metadata: dependencies and declared peer / optional
@@ -214,7 +217,10 @@ impl<R: PackageRegistry> PackageRegistry for CachedRegistry<R> {
             return Ok(versions);
         }
         let all = self.get_package_versions(name).await?;
-        let satisfying: Vec<Version> = all.into_iter().filter(|v| version_set.satisfies(v)).collect();
+        let satisfying: Vec<Version> = all
+            .into_iter()
+            .filter(|v| version_set.satisfies(v))
+            .collect();
         self.constraint_cache
             .write()
             .await
@@ -305,7 +311,8 @@ impl MockRegistry {
         dep_set: VersionSet,
     ) -> Self {
         let name = name.into();
-        let version = Version::parse(version).expect("valid version in MockRegistry::with_dependency");
+        let version =
+            Version::parse(version).expect("valid version in MockRegistry::with_dependency");
         let entry = self
             .packages
             .entry(name.clone())
@@ -371,13 +378,19 @@ mod tests {
         assert!(!registry.package_exists("nope").await.unwrap());
 
         let versions = registry.get_package_versions("pkg").await.unwrap();
-        assert_eq!(versions, vec![
-            Version::new(2, 0, 0),
-            Version::new(1, 1, 0),
-            Version::new(1, 0, 0),
-        ]);
+        assert_eq!(
+            versions,
+            vec![
+                Version::new(2, 0, 0),
+                Version::new(1, 1, 0),
+                Version::new(1, 0, 0),
+            ]
+        );
 
-        let satisfying = registry.get_satisfying_versions("pkg", &vs("^1.0.0")).await.unwrap();
+        let satisfying = registry
+            .get_satisfying_versions("pkg", &vs("^1.0.0"))
+            .await
+            .unwrap();
         assert_eq!(satisfying.len(), 2);
         assert!(satisfying.contains(&Version::new(1, 0, 0)));
         assert!(satisfying.contains(&Version::new(1, 1, 0)));
@@ -418,8 +431,14 @@ mod tests {
         let inner = MockRegistry::new().with_versions("pkg", &["1.0.0", "2.0.0"]);
         let registry = CachedRegistry::new(inner);
 
-        let one = registry.get_satisfying_versions("pkg", &vs("^1.0.0")).await.unwrap();
-        let two = registry.get_satisfying_versions("pkg", &vs("^1.0.0")).await.unwrap();
+        let one = registry
+            .get_satisfying_versions("pkg", &vs("^1.0.0"))
+            .await
+            .unwrap();
+        let two = registry
+            .get_satisfying_versions("pkg", &vs("^1.0.0"))
+            .await
+            .unwrap();
         assert_eq!(one, two);
         assert_eq!(one, vec![Version::new(1, 0, 0)]);
 
@@ -435,8 +454,14 @@ mod tests {
             .with_dependency("pkg", "1.0.0", "dep", vs("^1.0.0"));
         let registry = CachedRegistry::new(inner);
 
-        let a = registry.get_version_metadata("pkg", &Version::new(1, 0, 0)).await.unwrap();
-        let b = registry.get_version_metadata("pkg", &Version::new(1, 0, 0)).await.unwrap();
+        let a = registry
+            .get_version_metadata("pkg", &Version::new(1, 0, 0))
+            .await
+            .unwrap();
+        let b = registry
+            .get_version_metadata("pkg", &Version::new(1, 0, 0))
+            .await
+            .unwrap();
         assert_eq!(a, b);
 
         let stats = registry.cache_stats().await;

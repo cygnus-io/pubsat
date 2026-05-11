@@ -308,8 +308,7 @@ impl DependencyGraph {
         if self.has_cycles() {
             return Err(self.circular_dependencies.clone());
         }
-        petgraph::algo::toposort(&self.graph, None)
-            .map_err(|_| self.circular_dependencies.clone())
+        petgraph::algo::toposort(&self.graph, None).map_err(|_| self.circular_dependencies.clone())
     }
 
     /// Nodes that are the *target* of an edge with the given dep type.
@@ -349,7 +348,10 @@ impl DependencyGraph {
             for edge in self.graph.edges_directed(current, Direction::Outgoing) {
                 let target = edge.target();
                 let new_depth = depth + 1;
-                if depths.get(&target).is_none_or(|&existing| existing > new_depth) {
+                if depths
+                    .get(&target)
+                    .is_none_or(|&existing| existing > new_depth)
+                {
                     depths.insert(target, new_depth);
                     queue.push_back((target, new_depth));
                 }
@@ -386,7 +388,11 @@ impl DependencyGraph {
                 DependencyType::Peer => "red",
                 DependencyType::Optional => "gray",
             };
-            let style = if edge_data.optional { "dashed" } else { "solid" };
+            let style = if edge_data.optional {
+                "dashed"
+            } else {
+                "solid"
+            };
             writeln!(
                 &mut dot,
                 "  {} -> {} [color={},style={},label=\"{}\"];",
@@ -480,7 +486,11 @@ mod tests {
         let a = graph.add_node(DependencyNode::new("a"));
         let b = graph.add_node(DependencyNode::new("b"));
 
-        graph.add_edge(a, b, DependencyEdge::new(DependencyType::Runtime, exact(1, 0, 0)));
+        graph.add_edge(
+            a,
+            b,
+            DependencyEdge::new(DependencyType::Runtime, exact(1, 0, 0)),
+        );
 
         assert_eq!(graph.package_count(), 2);
         assert_eq!(graph.dependency_count(), 1);
@@ -525,8 +535,16 @@ mod tests {
         let a = graph.add_node(DependencyNode::new("a"));
         let b = graph.add_node(DependencyNode::new("b"));
         let c = graph.add_node(DependencyNode::new("c"));
-        graph.add_edge(a, b, DependencyEdge::new(DependencyType::Runtime, exact(1, 0, 0)));
-        graph.add_edge(a, c, DependencyEdge::new(DependencyType::Development, exact(1, 0, 0)));
+        graph.add_edge(
+            a,
+            b,
+            DependencyEdge::new(DependencyType::Runtime, exact(1, 0, 0)),
+        );
+        graph.add_edge(
+            a,
+            c,
+            DependencyEdge::new(DependencyType::Development, exact(1, 0, 0)),
+        );
 
         let runtime = graph.packages_by_type(DependencyType::Runtime);
         let dev = graph.packages_by_type(DependencyType::Development);

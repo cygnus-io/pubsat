@@ -1972,8 +1972,13 @@ mod proptests {
             small_version().prop_map(VersionSet::Exact),
             small_version().prop_map(VersionSet::Caret),
             small_version().prop_map(VersionSet::Tilde),
-            (small_version(), small_version(), any::<bool>(), any::<bool>()).prop_map(
-                |(lo, hi, lo_inclusive, hi_inclusive)| {
+            (
+                small_version(),
+                small_version(),
+                any::<bool>(),
+                any::<bool>()
+            )
+                .prop_map(|(lo, hi, lo_inclusive, hi_inclusive)| {
                     // Order the bounds so min <= max; ranges with min > max
                     // are technically representable but uninteresting (no
                     // version satisfies them) and would clutter shrinks.
@@ -1988,8 +1993,7 @@ mod proptests {
                             inclusive: hi_inclusive,
                         }),
                     }
-                },
-            ),
+                },),
         ]
     }
 

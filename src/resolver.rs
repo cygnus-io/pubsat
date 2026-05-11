@@ -33,7 +33,7 @@ use crate::error::{ResolutionError, ResolutionResult};
 use crate::graph::{DependencyGraph, DependencyType};
 use crate::registry::PackageRegistry;
 use crate::sat::{
-    create_solver_with_backend, Literal, SatProblem, SatSolution, SolverBackend, SolverConfig,
+    Literal, SatProblem, SatSolution, SolverBackend, SolverConfig, create_solver_with_backend,
 };
 
 /// Tuning knobs for the resolver. Defaults are reasonable for npm-shaped graphs.
@@ -154,10 +154,7 @@ impl<R: PackageRegistry> ResolutionContext<R> {
     /// Fetch every available version of every involved package and
     /// merge in versions baked into graph nodes themselves (the
     /// synthetic-root case and any caller-pinned nodes).
-    async fn populate_version_cache(
-        &mut self,
-        packages: &HashSet<String>,
-    ) -> ResolutionResult<()> {
+    async fn populate_version_cache(&mut self, packages: &HashSet<String>) -> ResolutionResult<()> {
         for name in packages {
             if self.version_cache.contains_key(name) {
                 continue;
@@ -207,7 +204,9 @@ impl<R: PackageRegistry> ResolutionContext<R> {
         for name in sorted_names {
             if let Some(versions) = self.version_cache.get(name) {
                 for version in versions {
-                    encoder.variables_mut().get_or_create_variable(name, version);
+                    encoder
+                        .variables_mut()
+                        .get_or_create_variable(name, version);
                 }
             }
         }
@@ -534,11 +533,7 @@ fn prefer_runtime(
         DependencyType::Optional => 2,
         DependencyType::Development => 3,
     };
-    if rank(a.0) <= rank(b.0) {
-        a
-    } else {
-        b
-    }
+    if rank(a.0) <= rank(b.0) { a } else { b }
 }
 
 /// Reconstruct a `VariableEncoder`-equivalent lookup table from a
@@ -629,9 +624,8 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_single_dependency_picks_newest_compatible() {
-        let registry = Arc::new(
-            MockRegistry::new().with_versions("dep", &["1.0.0", "1.5.0", "2.0.0"]),
-        );
+        let registry =
+            Arc::new(MockRegistry::new().with_versions("dep", &["1.0.0", "1.5.0", "2.0.0"]));
         let root = root_with_deps(&[("dep", "^1.0.0")]);
         let resolution = build_and_resolve(registry, root).await.unwrap();
 
@@ -701,9 +695,7 @@ mod tests {
     #[tokio::test]
     async fn resolve_returns_unsatisfiable_for_contradictory_constraints() {
         // root needs a@=1.0.0 AND a@=2.0.0 — impossible.
-        let registry = Arc::new(
-            MockRegistry::new().with_versions("a", &["1.0.0", "2.0.0"]),
-        );
+        let registry = Arc::new(MockRegistry::new().with_versions("a", &["1.0.0", "2.0.0"]));
         let mut root = VersionMetadata::new("root", Version::new(1, 0, 0));
         // Two different dependency edges to the same package with
         // contradictory constraints. We can't actually put both in
@@ -726,7 +718,8 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            err.to_string().contains("No valid package resolution") || err.to_string().contains("contradictory"),
+            err.to_string().contains("No valid package resolution")
+                || err.to_string().contains("contradictory"),
             "expected UNSAT-style error, got {}",
             err,
         );

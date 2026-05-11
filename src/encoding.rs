@@ -300,22 +300,21 @@ where
                     continue;
                 };
 
-                let constraint = if edge.optional
-                    || edge.dependency_type == DependencyType::Optional
-                {
-                    Constraint::OptionalDependency {
-                        package: dep_node.name.clone(),
-                        version_set: edge.version_set.clone(),
-                        dependent: dependent_name.clone(),
-                        condition: None,
-                    }
-                } else {
-                    Constraint::Dependency {
-                        package: dep_node.name.clone(),
-                        version_set: edge.version_set.clone(),
-                        dependent: dependent_name.clone(),
-                    }
-                };
+                let constraint =
+                    if edge.optional || edge.dependency_type == DependencyType::Optional {
+                        Constraint::OptionalDependency {
+                            package: dep_node.name.clone(),
+                            version_set: edge.version_set.clone(),
+                            dependent: dependent_name.clone(),
+                            condition: None,
+                        }
+                    } else {
+                        Constraint::Dependency {
+                            package: dep_node.name.clone(),
+                            version_set: edge.version_set.clone(),
+                            dependent: dependent_name.clone(),
+                        }
+                    };
 
                 self.encode_constraint(&constraint).await?;
             }
@@ -374,7 +373,9 @@ where
 
         let literals: Vec<Literal> = satisfied_versions
             .iter()
-            .map(|version| Literal::positive(self.variables.get_or_create_variable(package, version)))
+            .map(|version| {
+                Literal::positive(self.variables.get_or_create_variable(package, version))
+            })
             .collect();
 
         if let Some(dep_pkg) = dependent {
@@ -430,7 +431,9 @@ where
 
         let literals: Vec<Literal> = satisfied_versions
             .iter()
-            .map(|version| Literal::positive(self.variables.get_or_create_variable(package, version)))
+            .map(|version| {
+                Literal::positive(self.variables.get_or_create_variable(package, version))
+            })
             .collect();
 
         if let Some(dep_pkg) = dependent {
@@ -491,7 +494,9 @@ where
     fn encode_at_least_one(&mut self, package: &str, versions: &[Version]) -> EncodingResult<()> {
         let literals: Vec<Literal> = versions
             .iter()
-            .map(|version| Literal::positive(self.variables.get_or_create_variable(package, version)))
+            .map(|version| {
+                Literal::positive(self.variables.get_or_create_variable(package, version))
+            })
             .collect();
         if literals.is_empty() {
             return Err(ResolutionError::no_matching_versions(
@@ -583,7 +588,10 @@ where
                     );
                     self.add_clause_with_description(
                         clause,
-                        format!("{} (pair {} vs {})", description, variables[i], variables[j]),
+                        format!(
+                            "{} (pair {} vs {})",
+                            description, variables[i], variables[j]
+                        ),
                     );
                 }
             }
@@ -610,7 +618,10 @@ where
                 Literal::negative(variables[0]),
                 Literal::positive(aux_vars[0]),
             ),
-            format!("{} (seq: {} -> aux_{})", description, variables[0], aux_vars[0]),
+            format!(
+                "{} (seq: {} -> aux_{})",
+                description, variables[0], aux_vars[0]
+            ),
         );
 
         for i in 1..n - 1 {
@@ -620,7 +631,10 @@ where
                     Literal::negative(variables[i]),
                     Literal::positive(aux_vars[i]),
                 ),
-                format!("{} (seq: {} -> aux_{})", description, variables[i], aux_vars[i]),
+                format!(
+                    "{} (seq: {} -> aux_{})",
+                    description, variables[i], aux_vars[i]
+                ),
             );
             // aux_{i-1} → aux_i
             self.add_clause_with_description(
@@ -828,7 +842,11 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(encoder.clauses.len(), 26, "expected sequential O(n) encoding");
+        assert_eq!(
+            encoder.clauses.len(),
+            26,
+            "expected sequential O(n) encoding"
+        );
         // 10 package variables + 9 auxiliary variables = 19 total.
         assert_eq!(encoder.variables().num_variables(), 19);
     }
@@ -858,7 +876,11 @@ mod tests {
         let mut local = HashMap::new();
         local.insert(
             "left-pad".to_string(),
-            vec![Version::new(1, 0, 0), Version::new(1, 1, 0), Version::new(2, 0, 0)],
+            vec![
+                Version::new(1, 0, 0),
+                Version::new(1, 1, 0),
+                Version::new(2, 0, 0),
+            ],
         );
         encoder.set_local_versions(local);
 
@@ -911,7 +933,11 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(encoder.clauses.len(), 0, "optional must not emit clauses on UNSAT");
+        assert_eq!(
+            encoder.clauses.len(),
+            0,
+            "optional must not emit clauses on UNSAT"
+        );
     }
 
     #[tokio::test]
@@ -975,8 +1001,7 @@ mod proptests {
     use super::*;
     use crate::registry::MockRegistry;
     use crate::sat::{
-        create_solver_with_backend, SatModel, SatProblem, SatSolution, SolverBackend,
-        SolverConfig,
+        SatModel, SatProblem, SatSolution, SolverBackend, SolverConfig, create_solver_with_backend,
     };
     use proptest::prelude::*;
 
@@ -1033,12 +1058,10 @@ mod proptests {
             encoder.encode_constraint(c).await.ok()?;
         }
         let problem = encoder.build_problem();
-        let mut solver = create_solver_with_backend(
-            SolverBackend::Varisat,
-            SolverConfig::default(),
-        )
-        .await
-        .ok()?;
+        let mut solver =
+            create_solver_with_backend(SolverBackend::Varisat, SolverConfig::default())
+                .await
+                .ok()?;
         match solver.solve(&problem).await.ok()? {
             SatSolution::Satisfiable(m) => Some((m, problem)),
             _ => None,
