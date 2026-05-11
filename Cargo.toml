@@ -42,6 +42,7 @@ varisat = { version = "0.2", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
+proptest = "1"
 
 [features]
 default = ["varisat-solver"]

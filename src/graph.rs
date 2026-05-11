@@ -149,7 +149,7 @@ impl Default for GraphBuildConfig {
 
 /// A dependency graph: petgraph-backed DAG (or DG-with-cycles)
 /// of [`DependencyNode`] linked by [`DependencyEdge`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DependencyGraph {
     graph: Graph<DependencyNode, DependencyEdge>,
     node_indices: HashMap<String, NodeIndex>,

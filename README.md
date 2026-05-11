@@ -96,8 +96,13 @@ Run it with `cargo run --example resolve_mock`.
 | `sat`         | Backend-agnostic SAT types (`SatProblem`, `Clause`, `Literal`, `SatModel`, `SatSolution`) and the `SatSolver` trait. A `VarisatSolver` impl ships behind the default `varisat-solver` feature. |
 | `error`       | `ResolutionError`, `SatError`, `EncodingResult`, `ConflictDetail`, `ConflictReason`.                                                        |
 
-77 unit tests + 2 doctests; fmt + clippy (`-D warnings`) +
+94 unit tests (including 17 [`proptest`][proptest]-driven property
+tests covering `VersionSet` algebra, the encoder's CNF semantics,
+and resolver output invariants — ~2,300 case executions per `cargo
+test` invocation) plus 3 doctests; fmt + clippy (`-D warnings`) +
 cargo-doc (`RUSTDOCFLAGS=-Dwarnings`) all clean in CI.
+
+[proptest]: https://crates.io/crates/proptest
 
 ## Algorithm
 

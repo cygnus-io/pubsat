@@ -957,3 +957,258 @@ mod tests {
         assert_eq!(problem.num_variables, 2);
     }
 }
+
+#[cfg(test)]
+mod proptests {
+    //! Property-based tests for the CNF semantics produced by
+    //! [`ConstraintEncoder`].
+    //!
+    //! Each property encodes a [`Constraint`] (sometimes with a
+    //! "force selection" companion clause to avoid trivial all-false
+    //! models), solves with the Varisat backend, and asserts the
+    //! resulting [`SatModel`](crate::sat::SatModel) respects the
+    //! constraint's intended semantics.
+    //!
+    //! `cases` is dialed down from proptest's default 256 to 32 —
+    //! each case runs a SAT solve, so even small graphs add up.
+
+    use super::*;
+    use crate::registry::MockRegistry;
+    use crate::sat::{
+        create_solver_with_backend, SatModel, SatProblem, SatSolution, SolverBackend,
+        SolverConfig,
+    };
+    use proptest::prelude::*;
+
+    /// A fixed "world" used across the constraint properties. Two
+    /// packages with several versions each gives enough surface for
+    /// every constraint variant to operate non-trivially.
+    fn world() -> (Arc<MockRegistry>, Vec<(String, Version)>) {
+        let registry = Arc::new(
+            MockRegistry::new()
+                .with_versions("a", &["1.0.0", "2.0.0", "3.0.0"])
+                .with_versions("b", &["1.0.0", "2.0.0"]),
+        );
+        let pairs = vec![
+            ("a".to_string(), Version::new(1, 0, 0)),
+            ("a".to_string(), Version::new(2, 0, 0)),
+            ("a".to_string(), Version::new(3, 0, 0)),
+            ("b".to_string(), Version::new(1, 0, 0)),
+            ("b".to_string(), Version::new(2, 0, 0)),
+        ];
+        (registry, pairs)
+    }
+
+    /// Build a tokio runtime and block on the given future. Each
+    /// proptest case gets its own runtime — wasteful on its own but
+    /// trivial against the cost of a SAT solve.
+    fn block_on<F: std::future::Future<Output = T>, T>(fut: F) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(fut)
+    }
+
+    /// Look up the SAT variable for `(name, version)` in a built
+    /// problem by scanning the variable_names metadata.
+    fn lookup_var(problem: &SatProblem, name: &str, version: &Version) -> Option<u32> {
+        let needle = format!("{}@{}", name, version);
+        problem
+            .metadata
+            .variable_names
+            .iter()
+            .find(|(_, n)| n.as_str() == needle)
+            .map(|(v, _)| *v)
+    }
+
+    /// Encode a batch of constraints, build the problem, and solve.
+    /// Returns `Some(model)` on SAT, `None` on UNSAT / Unknown / errors.
+    async fn solve_constraints(
+        registry: Arc<MockRegistry>,
+        constraints: Vec<Constraint>,
+    ) -> Option<(SatModel, SatProblem)> {
+        let mut encoder = ConstraintEncoder::new(registry);
+        for c in &constraints {
+            encoder.encode_constraint(c).await.ok()?;
+        }
+        let problem = encoder.build_problem();
+        let mut solver = create_solver_with_backend(
+            SolverBackend::Varisat,
+            SolverConfig::default(),
+        )
+        .await
+        .ok()?;
+        match solver.solve(&problem).await.ok()? {
+            SatSolution::Satisfiable(m) => Some((m, problem)),
+            _ => None,
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        /// `AtMostOne` paired with `AtLeastOne` over the same set
+        /// of versions ⇒ the model selects exactly one of them.
+        #[test]
+        fn at_most_one_with_at_least_one_picks_exactly_one(
+            mask in 1u8..=0b111, // non-empty subset of a's three versions
+        ) {
+            let (registry, _pairs) = world();
+            let all_a_versions = [
+                Version::new(1, 0, 0),
+                Version::new(2, 0, 0),
+                Version::new(3, 0, 0),
+            ];
+            let selected_versions: Vec<Version> = (0..3)
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| all_a_versions[i].clone())
+                .collect();
+            prop_assume!(!selected_versions.is_empty());
+
+            let constraints = vec![
+                Constraint::AtMostOne {
+                    package: "a".into(),
+                    versions: selected_versions.clone(),
+                },
+                Constraint::AtLeastOne {
+                    package: "a".into(),
+                    versions: selected_versions.clone(),
+                },
+            ];
+
+            let result = block_on(solve_constraints(registry, constraints));
+            let (model, problem) = result.ok_or_else(|| {
+                TestCaseError::fail("expected SAT, got UNSAT/Unknown".to_string())
+            })?;
+
+            let true_count = selected_versions
+                .iter()
+                .filter_map(|v| lookup_var(&problem, "a", v))
+                .filter(|var| model.get(*var) == Some(true))
+                .count();
+            prop_assert_eq!(true_count, 1, "expected exactly one selected version of a");
+        }
+
+        /// `Exactly { p, v }` forces the corresponding variable to
+        /// true in any satisfying model.
+        #[test]
+        fn exactly_pins_variable(
+            pkg_idx in 0usize..2,
+            ver_idx in 0usize..2,
+        ) {
+            let (registry, _) = world();
+            let (pkg, max_v) = if pkg_idx == 0 { ("a", 3) } else { ("b", 2) };
+            let version = Version::new((ver_idx % max_v) as u64 + 1, 0, 0);
+
+            let constraints = vec![Constraint::Exactly {
+                package: pkg.into(),
+                version: version.clone(),
+            }];
+            let result = block_on(solve_constraints(registry, constraints));
+            let (model, problem) = result.ok_or_else(|| {
+                TestCaseError::fail("expected SAT".to_string())
+            })?;
+            let var = lookup_var(&problem, pkg, &version)
+                .ok_or_else(|| TestCaseError::fail("expected variable to exist".to_string()))?;
+            prop_assert_eq!(model.get(var), Some(true));
+        }
+
+        /// `Exclude { p, v } + AtLeastOne` over `[v]` is UNSAT —
+        /// the only way to satisfy AtLeastOne is to pick `v`, which
+        /// Exclude forbids. So `solve_constraints` returns `None`.
+        #[test]
+        fn exclude_makes_at_least_one_over_excluded_unsat(
+            pkg_idx in 0usize..2,
+            ver_idx in 0usize..2,
+        ) {
+            let (registry, _) = world();
+            let (pkg, max_v) = if pkg_idx == 0 { ("a", 3) } else { ("b", 2) };
+            let version = Version::new((ver_idx % max_v) as u64 + 1, 0, 0);
+
+            let constraints = vec![
+                Constraint::Exclude {
+                    package: pkg.into(),
+                    version: version.clone(),
+                },
+                Constraint::AtLeastOne {
+                    package: pkg.into(),
+                    versions: vec![version.clone()],
+                },
+            ];
+            let result = block_on(solve_constraints(registry, constraints));
+            prop_assert!(result.is_none(), "expected UNSAT, got SAT model");
+        }
+
+        /// `Conflict { a@v1, b@v2 } + Exactly a@v1 + Exactly b@v2`
+        /// is UNSAT — the two `Exactly` clauses force both true,
+        /// but `Conflict` forbids both true.
+        #[test]
+        fn conflict_forbids_both_being_selected(
+            v1_idx in 0usize..3,
+            v2_idx in 0usize..2,
+        ) {
+            let (registry, _) = world();
+            let v1 = Version::new(v1_idx as u64 + 1, 0, 0);
+            let v2 = Version::new(v2_idx as u64 + 1, 0, 0);
+
+            let constraints = vec![
+                Constraint::Conflict {
+                    package1: "a".into(),
+                    version1: v1.clone(),
+                    package2: "b".into(),
+                    version2: v2.clone(),
+                },
+                Constraint::Exactly {
+                    package: "a".into(),
+                    version: v1,
+                },
+                Constraint::Exactly {
+                    package: "b".into(),
+                    version: v2,
+                },
+            ];
+            let result = block_on(solve_constraints(registry, constraints));
+            prop_assert!(result.is_none(), "expected UNSAT, got SAT");
+        }
+
+        /// `Dependency { dep: t, version_set, dependent: Some(p@v) }`
+        /// + `Exactly p@v` (force the premise true) ⇒ at least one
+        /// version of `t` satisfying `version_set` is true in the model.
+        #[test]
+        fn dependency_forces_satisfying_target_selection(
+            premise_v_idx in 0usize..3,
+        ) {
+            let (registry, _) = world();
+            let premise_v = Version::new(premise_v_idx as u64 + 1, 0, 0);
+            // Dep edge: a@premise → b, with any version satisfying *
+            // (so all three of b's versions are candidates).
+            let constraints = vec![
+                Constraint::Exactly {
+                    package: "a".into(),
+                    version: premise_v.clone(),
+                },
+                Constraint::Dependency {
+                    package: "b".into(),
+                    version_set: VersionSet::any(),
+                    dependent: Some(format!("a@{}", premise_v)),
+                },
+            ];
+            let result = block_on(solve_constraints(registry, constraints));
+            let (model, problem) = result.ok_or_else(|| {
+                TestCaseError::fail("expected SAT".to_string())
+            })?;
+
+            let b_versions = [Version::new(1, 0, 0), Version::new(2, 0, 0)];
+            let selected_count = b_versions
+                .iter()
+                .filter_map(|v| lookup_var(&problem, "b", v))
+                .filter(|var| model.get(*var) == Some(true))
+                .count();
+            prop_assert!(
+                selected_count >= 1,
+                "Dependency should force at least one version of b to be selected"
+            );
+        }
+    }
+}

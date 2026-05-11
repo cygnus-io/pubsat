@@ -743,3 +743,225 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod proptests {
+    //! Property-based tests for [`DependencyResolver`] invariants
+    //! on its output.
+    //!
+    //! Each property generates a small registry + root with deps
+    //! engineered to be satisfiable (the constraint always matches
+    //! at least one registered version, so resolution succeeds),
+    //! resolves it, and asserts an invariant on the output.
+    //!
+    //! `cases` is dialed down from 256 to 32 — each case runs the
+    //! full build + encode + solve pipeline.
+
+    use super::*;
+    use crate::builder::DependencyGraphBuilder;
+    use crate::registry::{MockRegistry, VersionMetadata};
+    use crate::version::VersionSet;
+    use proptest::prelude::*;
+
+    /// Generate a "small" version with each axis in 0..5.
+    fn small_version() -> impl Strategy<Value = Version> {
+        (0u64..5, 0u64..5, 0u64..5).prop_map(|(a, b, c)| Version::new(a, b, c))
+    }
+
+    /// A always-satisfiable registry shape:
+    ///   - Two packages "dep_a" and "dep_b".
+    ///   - Each carries between 1 and 3 versions.
+    ///   - At least one version of each is guaranteed in the
+    ///     returned `pinned_a` / `pinned_b`, so callers can build a
+    ///     root that's guaranteed to resolve.
+    fn satisfiable_registry() -> impl Strategy<Value = (Arc<MockRegistry>, Version, Version)> {
+        (
+            prop::collection::vec(small_version(), 1..=3),
+            prop::collection::vec(small_version(), 1..=3),
+        )
+            .prop_map(|(mut a_versions, mut b_versions)| {
+                // Dedupe + sort so we always have at least one of each.
+                a_versions.sort();
+                a_versions.dedup();
+                b_versions.sort();
+                b_versions.dedup();
+
+                // Pin the *first* version of each (smallest) as the
+                // anchor used to construct satisfiable constraints later.
+                let pinned_a = a_versions[0].clone();
+                let pinned_b = b_versions[0].clone();
+
+                let a_strs: Vec<String> = a_versions.iter().map(|v| v.to_string()).collect();
+                let b_strs: Vec<String> = b_versions.iter().map(|v| v.to_string()).collect();
+                let a_refs: Vec<&str> = a_strs.iter().map(|s| s.as_str()).collect();
+                let b_refs: Vec<&str> = b_strs.iter().map(|s| s.as_str()).collect();
+
+                let registry = Arc::new(
+                    MockRegistry::new()
+                        .with_versions("dep_a", &a_refs)
+                        .with_versions("dep_b", &b_refs),
+                );
+                (registry, pinned_a, pinned_b)
+            })
+    }
+
+    fn block_on<F: std::future::Future<Output = T>, T>(fut: F) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(fut)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        /// The root package is a constraint-provider, not an
+        /// installable. It must never appear in
+        /// `resolution.packages`.
+        #[test]
+        fn resolution_excludes_root(
+            (registry, pinned_a, pinned_b) in satisfiable_registry(),
+        ) {
+            // Root depends on both packages with `*` — always satisfiable.
+            let root = VersionMetadata::new("my-root", Version::new(1, 0, 0))
+                .with_dependency("dep_a", VersionSet::any())
+                .with_dependency("dep_b", VersionSet::any());
+
+            let resolution = block_on(async {
+                let graph = DependencyGraphBuilder::new(registry.clone())
+                    .build(root)
+                    .await?;
+                DependencyResolver::new(registry).resolve(graph).await
+            }).map_err(|e| TestCaseError::fail(format!("resolution failed: {}", e)))?;
+
+            prop_assert!(
+                !resolution.packages.iter().any(|p| p.name == "my-root"),
+                "root must not appear in resolution; got {:?}",
+                resolution.packages,
+            );
+            // Use pinned anchors to silence unused-variable lints
+            // and document that they were generated.
+            let _ = (pinned_a, pinned_b);
+        }
+
+        /// At most one version per package in the output. This is
+        /// the central invariant the SAT encoding enforces via the
+        /// per-package `AtMostOne` clauses.
+        #[test]
+        fn resolution_has_unique_versions_per_package(
+            (registry, _pinned_a, _pinned_b) in satisfiable_registry(),
+        ) {
+            let root = VersionMetadata::new("my-root", Version::new(1, 0, 0))
+                .with_dependency("dep_a", VersionSet::any())
+                .with_dependency("dep_b", VersionSet::any());
+
+            let resolution = block_on(async {
+                let graph = DependencyGraphBuilder::new(registry.clone())
+                    .build(root)
+                    .await?;
+                DependencyResolver::new(registry).resolve(graph).await
+            }).map_err(|e| TestCaseError::fail(format!("resolution failed: {}", e)))?;
+
+            let mut names = std::collections::HashMap::<String, Version>::new();
+            for pkg in &resolution.packages {
+                if let Some(existing) = names.insert(pkg.name.clone(), pkg.version.clone()) {
+                    if existing != pkg.version {
+                        return Err(TestCaseError::fail(format!(
+                            "package {} resolved to both {} and {}",
+                            pkg.name, existing, pkg.version,
+                        )));
+                    }
+                }
+            }
+        }
+
+        /// Every selected `(package, version)` satisfies every
+        /// incoming dependency-edge constraint in the original
+        /// graph. This is the headline correctness property —
+        /// "the resolver respects the constraints it was given."
+        #[test]
+        fn resolution_satisfies_every_incoming_edge_constraint(
+            (registry, pinned_a, pinned_b) in satisfiable_registry(),
+        ) {
+            // Use `^pinned` for each dep — guaranteed to match
+            // pinned itself (and possibly more), so satisfiable.
+            let root = VersionMetadata::new("my-root", Version::new(1, 0, 0))
+                .with_dependency("dep_a", VersionSet::Caret(pinned_a))
+                .with_dependency("dep_b", VersionSet::Caret(pinned_b));
+
+            let (resolution, graph) = block_on(async {
+                let graph = DependencyGraphBuilder::new(registry.clone())
+                    .build(root)
+                    .await?;
+                let resolution = DependencyResolver::new(registry)
+                    .resolve(graph.clone())
+                    .await?;
+                Ok::<_, ResolutionError>((resolution, graph))
+            }).map_err(|e| TestCaseError::fail(format!("resolution failed: {}", e)))?;
+
+            for pkg in &resolution.packages {
+                let Some(node_idx) = graph.get_node(&pkg.name) else {
+                    continue;
+                };
+                // Every edge in the graph pointing AT this package
+                // must be satisfied by the selected version.
+                for (parent_idx, edge) in graph.dependents(node_idx) {
+                    let parent_name = graph
+                        .node_data(parent_idx)
+                        .map(|n| n.name.clone())
+                        .unwrap_or_else(|| "?".into());
+                    prop_assert!(
+                        edge.version_set.satisfies(&pkg.version),
+                        "selected {}@{} fails the edge constraint {} → {} ({})",
+                        pkg.name, pkg.version, parent_name, pkg.name, edge.version_set,
+                    );
+                }
+            }
+        }
+
+        /// Resolution is deterministic: same registry + root →
+        /// same resolution. The encoder sorts HashMap iteration
+        /// and the SAT backend is deterministic; this checks the
+        /// composition.
+        #[test]
+        fn resolution_is_deterministic(
+            (registry, _pinned_a, _pinned_b) in satisfiable_registry(),
+        ) {
+            let make_root = || {
+                VersionMetadata::new("my-root", Version::new(1, 0, 0))
+                    .with_dependency("dep_a", VersionSet::any())
+                    .with_dependency("dep_b", VersionSet::any())
+            };
+            let resolve_once = || {
+                block_on(async {
+                    let graph = DependencyGraphBuilder::new(registry.clone())
+                        .build(make_root())
+                        .await?;
+                    DependencyResolver::new(registry.clone()).resolve(graph).await
+                })
+            };
+            let first = resolve_once().map_err(|e| {
+                TestCaseError::fail(format!("first resolution failed: {}", e))
+            })?;
+            let second = resolve_once().map_err(|e| {
+                TestCaseError::fail(format!("second resolution failed: {}", e))
+            })?;
+
+            // Compare the (name, version) pairs as the
+            // load-bearing output — resolution_time obviously
+            // varies between runs.
+            let first_pairs: Vec<(String, Version)> = first
+                .packages
+                .iter()
+                .map(|p| (p.name.clone(), p.version.clone()))
+                .collect();
+            let second_pairs: Vec<(String, Version)> = second
+                .packages
+                .iter()
+                .map(|p| (p.name.clone(), p.version.clone()))
+                .collect();
+            prop_assert_eq!(first_pairs, second_pairs);
+        }
+    }
+}

@@ -61,7 +61,10 @@ not just the foundational primitives.
   backend.
 - End-to-end `examples/resolve_mock.rs` demonstrating the full
   pipeline against `MockRegistry`.
-- 77 unit tests + 2 doctests. CI runs `cargo test`,
+- 94 unit tests (77 example-based + 17 property-based via
+  [`proptest`](https://crates.io/crates/proptest), covering
+  `VersionSet` algebra, the encoder's CNF semantics, and resolver
+  output invariants) plus 3 doctests. CI runs `cargo test`,
   `cargo clippy -D warnings`, and `cargo doc` with
   `RUSTDOCFLAGS=-Dwarnings`.
 

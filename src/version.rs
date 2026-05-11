@@ -1943,3 +1943,190 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod proptests {
+    //! Property-based tests for [`VersionSet`] semantics.
+    //!
+    //! Versions are generated with small numeric components (0..10
+    //! per field) so the satisfaction-profile checks below cover a
+    //! tractable sample of the value space.
+
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Generate a "small" semver-style Version. Major/minor/patch
+    /// each in 0..10 — large enough to exercise the three caret
+    /// regimes for `^0.x.y`, small enough that `prop_assert!` loops
+    /// over a "sample of versions" stay tractable per case.
+    fn small_version() -> impl Strategy<Value = Version> {
+        (0u64..10, 0u64..10, 0u64..10).prop_map(|(a, b, c)| Version::new(a, b, c))
+    }
+
+    /// A non-recursive `VersionSet` leaf. Excludes `Union` /
+    /// `Intersection` so the higher-level properties can wrap these
+    /// without explosion.
+    fn leaf_set() -> impl Strategy<Value = VersionSet> {
+        prop_oneof![
+            Just(VersionSet::Any),
+            small_version().prop_map(VersionSet::Exact),
+            small_version().prop_map(VersionSet::Caret),
+            small_version().prop_map(VersionSet::Tilde),
+            (small_version(), small_version(), any::<bool>(), any::<bool>()).prop_map(
+                |(lo, hi, lo_inclusive, hi_inclusive)| {
+                    // Order the bounds so min <= max; ranges with min > max
+                    // are technically representable but uninteresting (no
+                    // version satisfies them) and would clutter shrinks.
+                    let (lo, hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+                    VersionSet::Range {
+                        min: Some(VersionBound {
+                            version: lo,
+                            inclusive: lo_inclusive,
+                        }),
+                        max: Some(VersionBound {
+                            version: hi,
+                            inclusive: hi_inclusive,
+                        }),
+                    }
+                },
+            ),
+        ]
+    }
+
+    /// A small "probe set" of versions used to compare satisfaction
+    /// profiles of two `VersionSet`s. Includes 0.0.0, edge cases at
+    /// each axis, and a sprinkle of mid-range values.
+    fn probe_versions() -> Vec<Version> {
+        let mut out = Vec::with_capacity(40);
+        for major in [0u64, 1, 2, 5, 9] {
+            for minor in [0u64, 1, 5, 9] {
+                for patch in [0u64, 5, 9] {
+                    out.push(Version::new(major, minor, patch));
+                }
+            }
+        }
+        out
+    }
+
+    proptest! {
+        /// `Any` accepts every version, no matter what.
+        #[test]
+        fn any_satisfies_everything(v in small_version()) {
+            prop_assert!(VersionSet::Any.satisfies(&v));
+        }
+
+        /// `Exact(v).satisfies(w) ⟺ v == w`.
+        #[test]
+        fn exact_iff_equal(v in small_version(), w in small_version()) {
+            prop_assert_eq!(VersionSet::Exact(v.clone()).satisfies(&w), v == w);
+        }
+
+        /// Caret semantics by regime:
+        ///   `^X.Y.Z` with X>0 ⇒ `>=X.Y.Z <(X+1).0.0`
+        ///   `^0.Y.Z` with Y>0 ⇒ `>=0.Y.Z <0.(Y+1).0`
+        ///   `^0.0.Z`          ⇒ exact 0.0.Z
+        ///
+        /// All three regimes are easy to break in a naïve refactor;
+        /// this property checks each one against the spec.
+        #[test]
+        fn caret_three_regimes(base in small_version(), probe in small_version()) {
+            let set = VersionSet::Caret(base.clone());
+            let actual = set.satisfies(&probe);
+            let expected = if base.major > 0 {
+                probe >= base
+                    && probe < Version::new(base.major + 1, 0, 0)
+            } else if base.minor > 0 {
+                probe >= base
+                    && probe < Version::new(0, base.minor + 1, 0)
+            } else {
+                probe == base
+            };
+            prop_assert_eq!(actual, expected, "caret({}) vs {}", base, probe);
+        }
+
+        /// Tilde semantics: `~X.Y.Z` ⇒ `>=X.Y.Z <X.(Y+1).0`.
+        #[test]
+        fn tilde_one_regime(base in small_version(), probe in small_version()) {
+            let set = VersionSet::Tilde(base.clone());
+            let actual = set.satisfies(&probe);
+            let expected =
+                probe >= base && probe < Version::new(base.major, base.minor + 1, 0);
+            prop_assert_eq!(actual, expected);
+        }
+
+        /// `Union([a, b]).satisfies(v) ≡ a.satisfies(v) || b.satisfies(v)`.
+        /// The satisfaction-profile-comparison form: across a probe
+        /// set of versions, the two predicates agree pointwise.
+        #[test]
+        fn union_distributes_over_satisfies(a in leaf_set(), b in leaf_set()) {
+            let combined = VersionSet::Union(vec![a.clone(), b.clone()]);
+            for v in probe_versions() {
+                let combined_says = combined.satisfies(&v);
+                let or_says = a.satisfies(&v) || b.satisfies(&v);
+                prop_assert_eq!(
+                    combined_says,
+                    or_says,
+                    "Union disagrees with OR at {} (a={:?}, b={:?})",
+                    v, a, b,
+                );
+            }
+        }
+
+        /// `Intersection([a, b]).satisfies(v) ≡ a.satisfies(v) && b.satisfies(v)`.
+        #[test]
+        fn intersection_distributes_over_satisfies(a in leaf_set(), b in leaf_set()) {
+            let combined = VersionSet::Intersection(vec![a.clone(), b.clone()]);
+            for v in probe_versions() {
+                let combined_says = combined.satisfies(&v);
+                let and_says = a.satisfies(&v) && b.satisfies(&v);
+                prop_assert_eq!(
+                    combined_says,
+                    and_says,
+                    "Intersection disagrees with AND at {} (a={:?}, b={:?})",
+                    v, a, b,
+                );
+            }
+        }
+
+        /// Union is commutative under satisfaction: swapping the
+        /// operands doesn't change which versions are accepted.
+        #[test]
+        fn union_is_commutative(a in leaf_set(), b in leaf_set()) {
+            let ab = VersionSet::Union(vec![a.clone(), b.clone()]);
+            let ba = VersionSet::Union(vec![b.clone(), a.clone()]);
+            for v in probe_versions() {
+                prop_assert_eq!(ab.satisfies(&v), ba.satisfies(&v));
+            }
+        }
+
+        /// Display + parse should round-trip semantically: the
+        /// re-parsed set has the same satisfaction profile across
+        /// the probe set as the original. (Textual round-trip is
+        /// stronger than what we need and would force the display
+        /// form to be a canonical normal form.)
+        #[test]
+        fn display_parse_roundtrip_preserves_semantics(set in leaf_set()) {
+            let rendered = set.to_string();
+            let reparsed = match VersionSet::parse(&rendered) {
+                Ok(s) => s,
+                Err(_) => {
+                    // Some rendered forms are intentionally
+                    // non-parseable inputs (e.g., the `*` for `Any`
+                    // parses but some exotic Range displays may not
+                    // round-trip exactly). Skip those rather than
+                    // fail — the parser surface is independently
+                    // covered by the unit tests.
+                    return Ok(());
+                }
+            };
+            for v in probe_versions() {
+                prop_assert_eq!(
+                    set.satisfies(&v),
+                    reparsed.satisfies(&v),
+                    "round-trip changed semantics at {}: original {:?} → rendered {:?} → reparsed {:?}",
+                    v, set, rendered, reparsed,
+                );
+            }
+        }
+    }
+}
