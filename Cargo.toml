@@ -1,0 +1,63 @@
+[package]
+name = "pubsat"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Julian Bravard <julian.bravard@gmail.com>"]
+description = "SAT-based dependency resolution for semver-shaped constraint problems. Backend-agnostic; ships with a Varisat backend, a single-flighted registry abstraction, and a node-semver-compatible range parser."
+license = "MIT"
+repository = "https://github.com/cygnus-io/pubsat"
+homepage = "https://github.com/cygnus-io/pubsat"
+documentation = "https://docs.rs/pubsat"
+keywords = ["dependencies", "semver", "sat", "resolver", "package-manager"]
+categories = ["algorithms", "development-tools"]
+readme = "README.md"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+# Async runtime / utilities
+tokio = { version = "1", features = ["sync", "rt", "macros"] }
+async-trait = "0.1"
+futures = "0.3"
+
+# Errors / logs
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+
+# Versioning
+semver = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+
+# Data structures
+indexmap = "2"
+petgraph = "0.6"
+ahash = "0.8"
+
+# SAT backend
+varisat = { version = "0.2", optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util"] }
+criterion = { version = "0.5", features = ["html_reports", "async_tokio"] }
+tempfile = "3"
+pretty_assertions = "1"
+
+[features]
+default = ["varisat-solver"]
+varisat-solver = ["dep:varisat"]
+
+# Benches (version_parser, resolver_internals) land with the
+# source extraction; declared here in a comment so the
+# Cargo.toml diff during extraction is one section, not five.
+#
+# [[bench]]
+# name = "version_parser"
+# harness = false
+#
+# [[bench]]
+# name = "resolver_internals"
+# harness = false

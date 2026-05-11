@@ -1,0 +1,30 @@
+# Rust build artifacts
+/target
+**/*.rs.bk
+Cargo.lock.bak
+
+# IDE files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+
+# Logs and coverage
+*.log
+*.profraw
+coverage/
+
+# Personal/local-only files (notes, scratch, drafts)
+*.local.*
+
+# Claude Code MCP server config
+.mcp.json
