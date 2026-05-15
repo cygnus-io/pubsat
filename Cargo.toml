@@ -1,6 +1,6 @@
 [package]
 name = "pubsat"
-version = "0.1.0"
+version = "0.2.0-dev"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Julian Bravard <julian.bravard@gmail.com>"]
@@ -32,7 +32,7 @@ semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 
 # Graph
-petgraph = "0.6"
+petgraph = "0.8"
 
 # Concurrency utilities
 futures = "0.3"
@@ -43,7 +43,7 @@ varisat = { version = "0.2", optional = true }
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
 proptest = "1"
-criterion = { version = "0.5", features = ["html_reports", "async_tokio"] }
+criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 
 [[bench]]
 name = "version_parser"

@@ -2,7 +2,9 @@
 //! range strings, broken out by syntax shape so regressions can
 //! be attributed to a specific parser path.
 
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
 use pubsat::version::VersionSet;
 
 fn parse_corpus(c: &mut Criterion) {
