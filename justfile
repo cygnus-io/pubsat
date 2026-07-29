@@ -1,10 +1,14 @@
 # Common developer commands for pubsat.
 #
-# Run `just` (no args) to see the full recipe list. Recipes that
-# wrap cargo pin to `+stable` when CI does too, so a passing local
-# `just check` matches what CI will accept — useful because the
-# project's default contributor toolchain may be nightly, whose
-# rustfmt produces subtly different output than CI's.
+# Run `just` (no args) to see the full recipe list.
+#
+# These recipes used to say `cargo +stable` so that a passing local
+# `just check` matched CI even if the contributor's default toolchain
+# was nightly (whose rustfmt formats subtly differently). That pinning
+# is now handled one level down by rust-toolchain.toml, which rustup
+# honours over any global default — and it had to go, because the
+# `+toolchain` syntax is a rustup proxy feature that does not exist in
+# the flake's dev shell, where cargo comes from rust-overlay.
 
 # Show this help.
 default:
@@ -15,11 +19,11 @@ check: fmt-check clippy test doc
 
 # Format the workspace with stable rustfmt (matches CI).
 fmt:
-    cargo +stable fmt --all
+    cargo fmt --all
 
 # Verify formatting without writing changes (mirrors the CI step).
 fmt-check:
-    cargo +stable fmt --all -- --check
+    cargo fmt --all -- --check
 
 # Lint with all warnings denied (mirrors the CI step).
 clippy:

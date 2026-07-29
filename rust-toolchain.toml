@@ -1,0 +1,16 @@
+# Single source of truth for the toolchain, read by BOTH rustup and the dev
+# flake (rust-overlay's fromRustupToolchainFile). A contributor without Nix
+# gets the same channel and components, and this file overrides whatever
+# global default they have set — which is what makes the justfile's former
+# `cargo +stable` pinning unnecessary (see the justfile header).
+#
+# llvm-tools-preview is required by cargo-llvm-cov; the CI coverage job asks
+# for the same component.
+#
+# `channel = "stable"` is the development channel. CI additionally tests beta
+# and nightly, and Cargo.toml declares rust-version = "1.85" as the MSRV; this
+# file intentionally does not pin the MSRV, or day-to-day work would be stuck
+# on the oldest supported compiler.
+[toolchain]
+channel = "stable"
+components = [ "rustfmt", "clippy", "llvm-tools-preview" ]

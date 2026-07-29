@@ -33,3 +33,8 @@ lcov.info
 
 # Claude worktrees
 .claude/worktrees
+
+# Nix / direnv dev shell
+.direnv/
+result
+result-*
